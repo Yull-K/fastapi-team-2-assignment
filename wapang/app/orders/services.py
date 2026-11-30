@@ -24,10 +24,10 @@ class OrderService:
     def __init__(self, order_repository: Annotated[OrderRepository, Depends()]) -> None:
         self.order_repository = order_repository
 
-    def create_order(self, user_id: str, items: list[OrderItemRequest]) -> Order:
+    async def create_order(self, user_id: str, items: list[OrderItemRequest]) -> Order:
         item_ids = [request.item_id for request in items]
         found_items = {
-            item.id: item for item in self.order_repository.get_items_by_ids(item_ids)
+            item.id: item for item in await self.order_repository.get_items_by_ids(item_ids)
         }
 
         # 1) 상품이 전부 있는지 먼저 확인
@@ -51,9 +51,12 @@ class OrderService:
             store_totals[item.store_id] += item.price * quantity
         total_price = sum(store_totals.values())
 
-        return self.order_repository.create_order(user_id, total_price, items_with_quantity)
+        order = await self.order_repository.create_order(user_id, total_price, items_with_quantity)
+        # 응답에 필요한 상점 정보까지 담아 다시 불러옵니다.
+        return await self.order_repository.get_order_by_id(order.id)
 
     def build_order_response(self, order: Order) -> OrderResponse:
+        # DB를 쓰지 않고, 이미 불러온 데이터로 응답만 만듭니다.
         groups: dict[str, StoreOrderDetail] = {}
 
         for order_item in order.order_items:
@@ -87,22 +90,22 @@ class OrderService:
             status=order.status,
         )
 
-    def get_my_order(self, user_id: str, order_id: str) -> Order:
-        order = self.order_repository.get_order_by_id(order_id)
+    async def get_my_order(self, user_id: str, order_id: str) -> Order:
+        order = await self.order_repository.get_order_by_id(order_id)
         if order is None:
             raise OrderNotFoundException()
         if order.user_id != user_id:
             raise NotYourOrderException()
         return order
 
-    def update_order_status(self, user_id: str, order_id: str, status: str) -> None:
-        order = self.get_my_order(user_id, order_id)
+    async def update_order_status(self, user_id: str, order_id: str, status: str) -> None:
+        order = await self.get_my_order(user_id, order_id)
         if order.status != OrderStatus.ORDERED:
             raise InvalidOrderStatusException()
-        self.order_repository.update_order_status(order, OrderStatus(status))
+        await self.order_repository.update_order_status(order, OrderStatus(status))
 
-    def get_my_orders(self, user_id: str) -> list[OrderSummaryResponse]:
-        orders = self.order_repository.get_orders_by_user_id(user_id)
+    async def get_my_orders(self, user_id: str) -> list[OrderSummaryResponse]:
+        orders = await self.order_repository.get_orders_by_user_id(user_id)
         return [
             OrderSummaryResponse(
                 order_id=order.id,

@@ -1,6 +1,9 @@
+import asyncio
 from datetime import datetime
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from wapang.app.auth import utils
 from wapang.app.auth.exceptions import InvalidTokenException
@@ -45,13 +48,29 @@ def test_logged_out_refresh_token_is_rejected(client, token, operation):
     assert response.json() == {"error_code": "ERR_007", "error_msg": "INVALID TOKEN"}
 
 
-def test_blocked_token_insert_race_is_auth_error(db_session, monkeypatch):
-    repository = AuthRepository(db_session)
-    expires = datetime(2030, 1, 1)
-    repository.block_refresh_token("same-token", expires)
-    db_session.commit()
-    # 다른 요청이 사전 조회 직후 토큰을 폐기한 상황을 재현합니다.
-    monkeypatch.setattr(db_session, "get", lambda *args: None)
-    with pytest.raises(InvalidTokenException):
-        repository.block_refresh_token("same-token", expires)
-    db_session.rollback()
+def test_blocked_token_insert_race_is_auth_error(db_engine, monkeypatch):
+    async def scenario():
+        # 테스트용 SQLite 파일을 비동기 드라이버로 다시 엽니다.
+        async_engine = create_async_engine(
+            db_engine.url.set(drivername="sqlite+aiosqlite"),
+            poolclass=NullPool,
+        )
+        try:
+            async with AsyncSession(async_engine) as session:
+                repository = AuthRepository(session)
+                expires = datetime(2030, 1, 1)
+                await repository.block_refresh_token("same-token", expires)
+                await session.commit()
+
+                # 다른 요청이 사전 조회 직후 토큰을 폐기한 상황을 재현합니다.
+                async def no_token(*args, **kwargs):
+                    return None
+
+                monkeypatch.setattr(session, "get", no_token)
+                with pytest.raises(InvalidTokenException):
+                    await repository.block_refresh_token("same-token", expires)
+                await session.rollback()
+        finally:
+            await async_engine.dispose()
+
+    asyncio.run(scenario())
