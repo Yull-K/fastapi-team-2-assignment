@@ -23,7 +23,7 @@ def owned_store(db_session: Session, user: User) -> Store:
         delivery_fee=3000,
     )
     db_session.add(store)
-    db_session.flush()
+    db_session.commit()
     return store
 
 
@@ -37,7 +37,7 @@ def add_item(
 ) -> Item:
     item = Item(store_id=store_id, name=name, price=price, stock=stock)
     db_session.add(item)
-    db_session.flush()
+    db_session.commit()
     return item
 
 
@@ -47,7 +47,7 @@ def make_foreign_store(db_session: Session) -> Store:
         hashed_password="not-used",
     )
     db_session.add(owner)
-    db_session.flush()
+    db_session.commit()
 
     store = Store(
         user_id=owner.id,
@@ -58,7 +58,7 @@ def make_foreign_store(db_session: Session) -> Store:
         delivery_fee=2500,
     )
     db_session.add(store)
-    db_session.flush()
+    db_session.commit()
     return store
 
 
@@ -338,6 +338,7 @@ def test_delete_item(
 
     assert response.status_code == 204
     assert response.content == b""
+    db_session.expunge_all()
     assert db_session.get(Item, item.id) is None
 
 

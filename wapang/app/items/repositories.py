@@ -2,7 +2,8 @@ from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from wapang.app.items.models import Item
 from wapang.app.stores.models import Store
@@ -10,39 +11,26 @@ from wapang.database.connection import get_db_session
 
 
 class ItemRepository:
-    def __init__(
-        self, session: Annotated[Session, Depends(get_db_session)]
-    ) -> None:
+    def __init__(self, session: Annotated[AsyncSession, Depends(get_db_session)]) -> None:
         self.session = session
 
-    def get_store_by_id(self, store_id: str) -> Store | None:
-        return self.session.get(Store, store_id)
+    async def get_store_by_id(self, store_id: str) -> Store | None:
+        return await self.session.get(Store, store_id)
 
-    def get_store_owned_by(self, user_id: str) -> Store | None:
-        return self.session.scalar(select(Store).where(Store.user_id == user_id))
+    async def get_store_owned_by(self, user_id: str) -> Store | None:
+        return await self.session.scalar(select(Store).where(Store.user_id == user_id))
 
-    def get_item_by_id(self, item_id: str) -> Item | None:
-        statement = (
-            select(Item)
-            .options(joinedload(Item.store))
-            .where(Item.id == item_id)
-        )
-        return self.session.scalar(statement)
+    async def get_item_by_id(self, item_id: str) -> Item | None:
+        statement = select(Item).options(joinedload(Item.store)).where(Item.id == item_id)
+        return await self.session.scalar(statement)
 
-    def create_item(
-        self, store_id: str, name: str, price: int, stock: int
-    ) -> Item:
-        item = Item(
-            store_id=store_id,
-            name=name,
-            price=price,
-            stock=stock,
-        )
+    async def create_item(self, store_id: str, name: str, price: int, stock: int) -> Item:
+        item = Item(store_id=store_id, name=name, price=price, stock=stock)
         self.session.add(item)
-        self.session.flush()
+        await self.session.flush()
         return item
 
-    def list_items(
+    async def list_items(
         self,
         store_id: str | None,
         min_price: int | None,
@@ -61,9 +49,10 @@ class ItemRepository:
             statement = statement.where(Item.stock > 0)
 
         statement = statement.order_by(Item.id)
-        return list(self.session.scalars(statement).all())
+        result = await self.session.scalars(statement)
+        return list(result.all())
 
-    def update_item(
+    async def update_item(
         self,
         item: Item,
         name: str | None,
@@ -77,9 +66,9 @@ class ItemRepository:
         if stock is not None:
             item.stock = stock
 
-        self.session.flush()
+        await self.session.flush()
         return item
 
-    def delete_item(self, item: Item) -> None:
-        self.session.delete(item)
-        self.session.flush()
+    async def delete_item(self, item: Item) -> None:
+        await self.session.delete(item)
+        await self.session.flush()
