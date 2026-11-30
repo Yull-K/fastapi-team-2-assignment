@@ -1,4 +1,5 @@
-from unittest.mock import Mock
+import asyncio
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import pytest
@@ -33,24 +34,31 @@ def test_invalid_json_uses_assignment_error(client):
 
 
 def test_db_requests_reuse_factory_and_manage_transactions(monkeypatch):
-    successful, failed = Mock(), Mock()
+    successful, failed = AsyncMock(), AsyncMock()
     factory = Mock(side_effect=[successful, failed])
     monkeypatch.setattr(connection.database_manager, "session_factory", factory)
     create_engine = Mock(side_effect=AssertionError("Request must reuse the existing engine"))
-    monkeypatch.setattr(connection, "create_engine", create_engine)
-    first = connection.get_db_session()
-    assert next(first) is successful
-    with pytest.raises(StopIteration):
-        next(first)
-    successful.commit.assert_called_once()
-    successful.rollback.assert_not_called()
-    successful.close.assert_called_once()
-    second = connection.get_db_session()
-    assert next(second) is failed
-    with pytest.raises(ValueError):
-        second.throw(ValueError("request failed"))
-    failed.rollback.assert_called_once()
-    failed.commit.assert_not_called()
-    failed.close.assert_called_once()
+    monkeypatch.setattr(connection, "create_async_engine", create_engine)
+
+    async def scenario():
+        # 정상 요청: commit 후 close
+        first = connection.get_db_session()
+        assert await anext(first) is successful
+        with pytest.raises(StopAsyncIteration):
+            await anext(first)
+        successful.commit.assert_awaited_once()
+        successful.rollback.assert_not_awaited()
+        successful.close.assert_awaited_once()
+
+        # 실패 요청: rollback 후 close
+        second = connection.get_db_session()
+        assert await anext(second) is failed
+        with pytest.raises(ValueError):
+            await second.athrow(ValueError("request failed"))
+        failed.rollback.assert_awaited_once()
+        failed.commit.assert_not_awaited()
+        failed.close.assert_awaited_once()
+
+    asyncio.run(scenario())
     assert factory.call_count == 2
     create_engine.assert_not_called()

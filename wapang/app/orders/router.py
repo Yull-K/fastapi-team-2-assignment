@@ -15,31 +15,31 @@ order_router = APIRouter()
 
 
 @order_router.post("", status_code=status.HTTP_201_CREATED)
-def create_order(
+async def create_order(
     create_request: OrderCreateRequest,
     user: Annotated[User, Depends(login_with_header)],
     order_service: Annotated[OrderService, Depends()],
 ) -> OrderResponse:
-    order = order_service.create_order(user.id, create_request.items)
+    order = await order_service.create_order(user.id, create_request.items)
     return order_service.build_order_response(order)
 
 
 @order_router.get("/{order_id}")
-def get_order(
+async def get_order(
     order_id: str,
     user: Annotated[User, Depends(login_with_header)],
     order_service: Annotated[OrderService, Depends()],
 ) -> OrderResponse:
-    order = order_service.get_my_order(user.id, order_id)
+    order = await order_service.get_my_order(user.id, order_id)
     return order_service.build_order_response(order)
 
 
 @order_router.patch("/{order_id}", status_code=status.HTTP_204_NO_CONTENT)
-def update_order_status(
+async def update_order_status(
     order_id: str,
     update_request: OrderStatusUpdateRequest,
     user: Annotated[User, Depends(login_with_header)],
     order_service: Annotated[OrderService, Depends()],
 ) -> Response:
-    order_service.update_order_status(user.id, order_id, update_request.status)
+    await order_service.update_order_status(user.id, order_id, update_request.status)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
